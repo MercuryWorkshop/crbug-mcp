@@ -16,22 +16,22 @@ import {
 
 const commands = {
   get: { argument: '<issue>', flags: ['json'] },
-  'firefox-get': { argument: '<bug>', flags: ['json'] },
   comments: { argument: '<issue>', flags: ['json'] },
-  'firefox-comments': { argument: '<bug>', flags: ['json'] },
-  'firefox-attachments': { argument: '<bug>', flags: ['json'] },
-  'firefox-download-attachment': { argument: '<bug> <attachment-id>', flags: ['output'], positionals: 2 },
-  'firefox-history': {
-    argument: '<query>', flags: ['limit', 'repo', 'since', 'scan', 'code', 'web'], limit: 5,
-  },
   attachments: { argument: '<issue>', flags: ['json'] },
   'download-attachment': { argument: '<issue> <attachment-id>', flags: ['output'], positionals: 2 },
   search: { argument: '<query>', flags: ['limit', 'all'], limit: 10 },
-  'firefox-search': { argument: '<query>', flags: ['limit'], limit: 10 },
   patches: { argument: '<query>', flags: ['limit', 'open'], limit: 10 },
   patch: { argument: '<change>', flags: ['file'] },
   'for-issue': { argument: '<issue>', flags: ['limit'], limit: 5 },
   history: { argument: '<query>', flags: ['limit', 'repo', 'since', 'scan', 'code', 'web'], limit: 5 },
+  'firefox-get': { argument: '<bug>', flags: ['json'] },
+  'firefox-comments': { argument: '<bug>', flags: ['json'] },
+  'firefox-attachments': { argument: '<bug>', flags: ['json'] },
+  'firefox-download-attachment': { argument: '<bug> <attachment-id>', flags: ['output'], positionals: 2 },
+  'firefox-search': { argument: '<query>', flags: ['limit'], limit: 10 },
+  'firefox-history': {
+    argument: '<query>', flags: ['limit', 'repo', 'since', 'scan', 'code', 'web'], limit: 5,
+  },
 };
 const flagValues = { limit: 'N', file: 'PATH', output: 'PATH', repo: 'REPO', since: 'YYYY-MM-DD', scan: 'N' };
 
