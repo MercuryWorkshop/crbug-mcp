@@ -60,6 +60,9 @@ node cli.js get 447361042 --json
 # Search for public issues by keyword.
 node cli.js search 'DevTools source maps' --limit 5
 
+# Read the full conversation, oldest first.
+node cli.js comments 447361042
+
 # List an issue's public attachments and download one by ID.
 node cli.js attachments 447361042
 node cli.js download-attachment 447361042 69616837 --output attachment.txt
@@ -86,6 +89,7 @@ Downloads refuse to overwrite existing files. Omit `--output` to write the file 
 | Tool | Result |
 | --- | --- |
 | `get_issue` | Public Buganizer issue details, including the description, links, and reward when present. |
+| `list_comments` | Full conversation with comment text and attachment details, oldest first. |
 | `list_attachments` | Names, sizes, download URLs, and MCP resource URIs for public attachments. |
 | `search_issues` | Keyword search via OpenCode, with Tavily and DuckDuckGo Lite as fallbacks. |
 | `search_changes` | Matching Chromium Gerrit changes. |

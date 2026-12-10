@@ -6,12 +6,13 @@ import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { parseArgs } from 'node:util';
 import {
-  forIssue, getIssue, getPatch, issuesUrl, listAttachments, openAttachment, parseIssueId,
+  forIssue, getIssue, getPatch, issuesUrl, listAttachments, listComments, openAttachment, parseIssueId,
   searchChanges, searchHistory, searchIssues,
 } from './client.js';
 
 const commands = {
   get: { argument: '<issue>', flags: ['json'] },
+  comments: { argument: '<issue>', flags: ['json'] },
   attachments: { argument: '<issue>', flags: ['json'] },
   'download-attachment': { argument: '<issue> <attachment-id>', flags: ['output'], positionals: 2 },
   search: { argument: '<query>', flags: ['limit', 'all'], limit: 10 },
@@ -69,6 +70,22 @@ function showPatchMatches(changes, query) {
 function showError(error, source, show) {
   if (error) console.log(`(${source} failed: ${error})`);
   else show();
+}
+
+function showComments(result) {
+  if (!result.comments.length) {
+    console.log(`No public comments for #${result.issue_id}.`);
+    return;
+  }
+  const blocks = result.comments.map(({ number, author, time, text, attachments }) => {
+    const lines = [`#${number ?? '-'}  ${author}  ${time}`];
+    if (text) lines.push(text);
+    for (const { id, filename, size_bytes: size, url } of attachments) {
+      lines.push(`[${id} ${filename} ${size} B ${url}]`);
+    }
+    return lines.join('\n');
+  });
+  console.log(blocks.join('\n\n'));
 }
 
 async function downloadAttachment(issue, id, output) {
@@ -134,6 +151,12 @@ async function main([command, ...args]) {
       const issue = await getIssue(query);
       if (values.json) console.log(JSON.stringify(issue, null, 2));
       else showIssue(issue);
+      break;
+    }
+    case 'comments': {
+      const result = await listComments(query);
+      if (values.json) console.log(JSON.stringify(result, null, 2));
+      else showComments(result);
       break;
     }
     case 'attachments': {

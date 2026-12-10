@@ -192,13 +192,10 @@ function attachmentUrl(issueId, attachmentId) {
   return `${attachmentHost}/download/attachment/anonymous/${issueId}/${attachmentId}`;
 }
 
-export async function listAttachments(reference) {
-  const issueId = requireIssueId(reference);
-  const attachments = [];
-  const seen = new Set();
-  const pageTokens = new Set();
+async function* issueUpdates(issueId) {
+  // The updates feed returns newest first in pages of up to 100 rows.
+  const seenTokens = new Set();
   let pageToken;
-
   do {
     const params = [issueId, null, 100];
     if (pageToken) params.push(pageToken);
@@ -211,36 +208,75 @@ export async function listAttachments(reference) {
       },
     });
     const page = data?.[0]?.[1];
-    if (!Array.isArray(page?.[0])) throw new Error(`Unexpected attachment listing for issue #${issueId}`);
-
-    // Each update carries an attachment list at field 8 (zero-based index 7).
-    for (const update of page[0]) {
-      for (const row of update?.[7] ?? []) {
-        const [attachmentId, mimeType, size, filename] = row;
-        const id = String(attachmentId);
-        if (!/^[1-9]\d*$/.test(id) || seen.has(id)) continue;
-        seen.add(id);
-        // The public updates feed also contains records for deleted attachments.
-        const entityStatus = row[5]?.[0] ?? 0;
-        const visibility = row[9]?.[0]?.[0] ?? 1;
-        if (entityStatus !== 0 || visibility !== 1 || typeof filename !== 'string' || !filename) continue;
-        attachments.push({
-          id,
-          filename,
-          mime_type: mimeType || 'application/octet-stream',
-          size_bytes: size ?? 0,
-          url: `${attachmentUrl(issueId, id)}?download=true`,
-        });
-      }
-    }
+    if (!Array.isArray(page?.[0])) throw new Error(`Unexpected issue updates for #${issueId}`);
+    yield* page[0];
     pageToken = page[1];
-    if (pageToken && (typeof pageToken !== 'string' || pageTokens.has(pageToken))) {
-      throw new Error(`Invalid attachment pagination for issue #${issueId}`);
+    if (pageToken && (typeof pageToken !== 'string' || seenTokens.has(pageToken))) {
+      throw new Error(`Invalid issue update pagination for #${issueId}`);
     }
-    if (pageToken) pageTokens.add(pageToken);
+    if (pageToken) seenTokens.add(pageToken);
   } while (pageToken);
+}
 
+function updateAttachments(issueId, update) {
+  // Each update carries an attachment list at field 8 (zero-based index 7).
+  const files = [];
+  for (const row of update?.[7] ?? []) {
+    const [attachmentId, mimeType, size, filename] = row;
+    const id = String(attachmentId);
+    if (!/^[1-9]\d*$/.test(id)) continue;
+    // The public updates feed also contains records for deleted attachments.
+    const entityStatus = row[5]?.[0] ?? 0;
+    const visibility = row[9]?.[0]?.[0] ?? 1;
+    if (entityStatus !== 0 || visibility !== 1 || typeof filename !== 'string' || !filename) continue;
+    files.push({
+      id,
+      filename,
+      mime_type: mimeType || 'application/octet-stream',
+      size_bytes: size ?? 0,
+      url: `${attachmentUrl(issueId, id)}?download=true`,
+    });
+  }
+  return files;
+}
+
+export async function listAttachments(reference) {
+  const issueId = requireIssueId(reference);
+  const attachments = [];
+  const seen = new Set();
+  for await (const update of issueUpdates(issueId)) {
+    for (const file of updateAttachments(issueId, update)) {
+      if (seen.has(file.id)) continue;
+      seen.add(file.id);
+      attachments.push(file);
+    }
+  }
   return { issue_id: issueId, attachments };
+}
+
+export async function listComments(reference) {
+  const issueId = requireIssueId(reference);
+  const comments = [];
+  for await (const update of issueUpdates(issueId)) {
+    const comment = Array.isArray(update?.[2]) ? update[2] : null;
+    const text = typeof comment?.[0] === 'string' ? comment[0] : null;
+    const attachments = updateAttachments(issueId, update);
+    if (text === null && !attachments.length) continue;
+    const number = update?.[3] ?? comment?.[6] ?? null;
+    const timestamp = update?.[1];
+    comments.push({
+      number: Number.isInteger(number) ? number : null,
+      author: update?.[0]?.[1] ?? '',
+      time: Array.isArray(timestamp)
+        ? new Date(timestamp[0] * 1000 + Math.floor((timestamp[1] ?? 0) / 1e6)).toISOString()
+        : '',
+      text,
+      attachments,
+    });
+  }
+  // The feed returns newest first; the conversation reads oldest first.
+  comments.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+  return { issue_id: issueId, comments };
 }
 
 export async function openAttachment(reference, attachment, { download = true } = {}) {

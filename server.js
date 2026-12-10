@@ -4,7 +4,8 @@ import { McpServer, ResourceTemplate } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod/v4';
 import {
-  forIssue, getIssue, getPatch, listAttachments, openAttachment, searchChanges, searchHistory, searchIssues,
+  forIssue, getIssue, getPatch, listAttachments, listComments, openAttachment, searchChanges, searchHistory,
+  searchIssues,
 } from './client.js';
 
 const { name, version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
@@ -55,6 +56,12 @@ serveStdio(() => {
         })),
       };
     },
+  );
+  tool(
+    'list_comments',
+    'Read the full conversation on a public issue, oldest first, with comment text and attachment details.',
+    { reference },
+    args => listComments(args.reference),
   );
   tool(
     'search_issues',
