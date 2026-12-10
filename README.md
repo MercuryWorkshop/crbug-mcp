@@ -4,11 +4,11 @@ Look up public Chromium bugs, search Gerrit changes, and read Gitiles history. U
 
 ## Run from Git
 
-Install Git if it isn't already available. Replace `OWNER` with the GitHub account and `REF` with a tag or commit that contains the server. `npx` fetches the package from Git and starts the server.
+Install Git if it isn't already available. `npx` fetches the package from Git and starts the server.
 
 ```sh
 opencode mcp add crbug-mcp -- npx -y \
-  --package 'git+https://github.com/OWNER/crbug-mcp.git#REF' crbug-mcp
+  --package 'git+https://github.com/MercuryWorkshop/crbug-mcp.git' crbug-mcp
 ```
 
 Run this in the project where you want to use the server. Add `--global` before `--` to use it in every project. You can also put the command in `opencode.json`:
@@ -22,22 +22,13 @@ Run this in the project where you want to use the server. Add `--global` before 
         "type": "local",
         "command": [
           "npx", "-y",
-          "--package", "git+https://github.com/OWNER/crbug-mcp.git#REF",
+          "--package", "git+https://github.com/MercuryWorkshop/crbug-mcp.git",
           "crbug-mcp"
         ]
       }
     }
   }
 }
-```
-
-## Run from a download
-
-To distribute the server without requiring Git, run `npm pack` and upload the `.tgz` it creates to a release or other HTTPS host. Use the direct download URL in place of the Git URL:
-
-```sh
-opencode mcp add crbug-mcp -- npx -y \
-  --package 'https://example.com/crbug-mcp-0.1.0.tgz' crbug-mcp
 ```
 
 ## Run from a checkout
@@ -80,7 +71,7 @@ node cli.js for-issue 41486524
 node cli.js history 'Roll Chrome' --scan 100 --limit 5
 ```
 
-Keyword search uses OpenCode's selected provider first, then tries Tavily and DuckDuckGo Lite. Issue lookups go straight to Buganizer.
+Keyword search uses OpenCode's selected provider first, then tries Keenable, Tavily, and DuckDuckGo Lite. Issue lookups go straight to Buganizer.
 
 Downloads refuse to overwrite existing files. Omit `--output` to write the file to stdout. Run `node cli.js <command> --help` for more options. Set `CRBUG_CACHE` to change where the CLI and server cache responses.
 
@@ -91,7 +82,7 @@ Downloads refuse to overwrite existing files. Omit `--output` to write the file 
 | `get_issue` | Public Buganizer issue details, including the description, links, and reward when present. |
 | `list_comments` | Full conversation with comment text and attachment details, oldest first. |
 | `list_attachments` | Names, sizes, download URLs, and MCP resource URIs for public attachments. |
-| `search_issues` | Keyword search via OpenCode, with Tavily and DuckDuckGo Lite as fallbacks. |
+| `search_issues` | Keyword search via OpenCode, with Keenable, Tavily, and DuckDuckGo Lite as fallbacks. |
 | `search_changes` | Matching Chromium Gerrit changes. |
 | `get_patch` | Commit message and current diff for a Gerrit change, with an optional file filter. |
 | `for_issue` | Issue details, related issues, and candidate merged changes. |

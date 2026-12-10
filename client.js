@@ -347,6 +347,21 @@ async function tavilySearch(query, limit, allSites) {
   return results;
 }
 
+async function keenableSearch(query, limit) {
+  const { results } = await requestJson('https://api.keenable.ai/v1/search/public', {
+    body: JSON.stringify({ query, max_results: Math.min(Math.max(limit, 1), 50) }),
+    timeout: 12_000,
+    retries: 0,
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      'X-Keenable-Title': 'crbug-mcp',
+    },
+  });
+  if (!Array.isArray(results)) throw new Error('Unexpected Keenable search response');
+  return results;
+}
+
 async function duckDuckGoSearch(query) {
   const html = await request(ddgUrl, { body: new URLSearchParams({ q: query }) });
   const document = parseDocument(html);
@@ -377,6 +392,11 @@ export async function searchIssues(query, limit = 10, allSites = false) {
       name: 'OpenCode',
       key: cacheKey(`opencode${suffix}`, JSON.stringify([directory, scopedQuery, limit])),
       search: () => opencodeSearch(scopedQuery, directory),
+    },
+    {
+      name: 'Keenable',
+      key: cacheKey(`keenable${suffix}`, `${scopedQuery}|${limit}`),
+      search: () => keenableSearch(scopedQuery, limit),
     },
     {
       name: 'Tavily',
