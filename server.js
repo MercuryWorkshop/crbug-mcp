@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
-import { McpServer } from '@modelcontextprotocol/server';
+import { McpServer, ResourceTemplate } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod/v4';
-import { forIssue, getIssue, getPatch, searchChanges, searchHistory, searchIssues } from './client.js';
+import {
+  forIssue, getIssue, getPatch, listAttachments, openAttachment, searchChanges, searchHistory, searchIssues,
+} from './client.js';
 
 const { name, version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 const reference = z.union([z.string(), z.number().int().positive()]);
 const query = z.string();
 const count = z.number().int().positive();
+const maxAttachmentBytes = 4 * 1024 * 1024;
 
 serveStdio(() => {
   const server = new McpServer({ name, version });
@@ -37,6 +40,21 @@ serveStdio(() => {
     'Read a public Buganizer issue by number or Chromium issue URL.',
     { reference },
     args => getIssue(args.reference),
+  );
+  tool(
+    'list_attachments',
+    'List public attachments for an issue. Use resource_uri to read a file or url to download it.',
+    { reference },
+    async ({ reference }) => {
+      const { issue_id, attachments } = await listAttachments(reference);
+      return {
+        issue_id,
+        attachments: attachments.map(file => ({
+          ...file,
+          resource_uri: `crbug://issues/${issue_id}/attachments/${file.id}`,
+        })),
+      };
+    },
   );
   tool(
     'search_issues',
@@ -80,6 +98,34 @@ serveStdio(() => {
       web: z.boolean().default(false),
     },
     args => searchHistory(args.query, args),
+  );
+
+  server.registerResource(
+    'issue_attachment',
+    new ResourceTemplate('crbug://issues/{issue}/attachments/{attachment}', { list: undefined }),
+    { description: 'Read a public Chromium issue attachment. Files larger than 4 MiB need a direct download.' },
+    async (uri, { issue, attachment }) => {
+      const response = await openAttachment(issue, attachment, { download: false });
+      const errorMessage = 'Attachment exceeds the 4 MiB MCP limit. Use the download URL from list_attachments.';
+      if (Number(response.headers.get('content-length')) > maxAttachmentBytes) {
+        await response.body.cancel();
+        throw new Error(errorMessage);
+      }
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of response.body) {
+        size += chunk.length;
+        if (size > maxAttachmentBytes) throw new Error(errorMessage);
+        chunks.push(chunk);
+      }
+      return {
+        contents: [{
+          uri: uri.href,
+          mimeType: response.headers.get('content-type') || 'application/octet-stream',
+          blob: Buffer.concat(chunks, size).toString('base64'),
+        }],
+      };
+    },
   );
   return server;
 });

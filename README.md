@@ -42,25 +42,55 @@ opencode mcp add crbug-mcp -- npx -y \
 
 ## Run from a checkout
 
-Run `npm ci` in the checkout. Register the server using its absolute path:
+Install dependencies in the checkout. Register the server using its absolute path:
 
 ```sh
+npm ci
 opencode mcp add crbug-mcp -- node /absolute/path/to/crbug-mcp/server.js
 ```
 
-Run `node cli.js --help` from the checkout to see the CLI commands. Set `CRBUG_CACHE` to change where the CLI and server cache responses.
+## Usage
 
-## Web search
+Run these commands from the checkout:
 
-Issue search uses `opencode api` to reach the running OpenCode service and use its selected provider. If the command is missing, the request fails, or OpenCode returns no matching links, `crbug-mcp` tries Tavily and then DuckDuckGo Lite. Lookups by issue number or URL go straight to Buganizer.
+```sh
+# Read a public issue as JSON.
+node cli.js get 447361042 --json
 
-## Tools
+# Search for public issues by keyword.
+node cli.js search 'DevTools source maps' --limit 5
+
+# List an issue's public attachments and download one by ID.
+node cli.js attachments 447361042
+node cli.js download-attachment 447361042 69616837 --output attachment.txt
+
+# Find merged Gerrit changes by commit subject.
+node cli.js patches 'subject:"Roll Chrome Mac Arm PGO Profile"' --limit 5
+
+# Read the commit message and diff for a Gerrit change.
+node cli.js patch 8949101
+
+# Look up an issue and find related issues and changes.
+node cli.js for-issue 41486524
+
+# Search Gerrit and recent Gitiles commits.
+node cli.js history 'Roll Chrome' --scan 100 --limit 5
+```
+
+Keyword search uses OpenCode's selected provider first, then tries Tavily and DuckDuckGo Lite. Issue lookups go straight to Buganizer.
+
+Downloads refuse to overwrite existing files. Omit `--output` to write the file to stdout. Run `node cli.js <command> --help` for more options. Set `CRBUG_CACHE` to change where the CLI and server cache responses.
+
+## MCP tools
 
 | Tool | Result |
 | --- | --- |
 | `get_issue` | Public Buganizer issue details, including the description, links, and reward when present. |
+| `list_attachments` | Names, sizes, download URLs, and MCP resource URIs for public attachments. |
 | `search_issues` | Keyword search via OpenCode, with Tavily and DuckDuckGo Lite as fallbacks. |
 | `search_changes` | Matching Chromium Gerrit changes. |
 | `get_patch` | Commit message and current diff for a Gerrit change, with an optional file filter. |
 | `for_issue` | Issue details, related issues, and candidate merged changes. |
 | `search_history` | Gerrit changes and recent Gitiles commits, with optional diff and issue searches. |
+
+To read an attachment, use the `resource_uri` from `list_attachments`. For files larger than 4 MiB, use the download URL. Restricted attachments require an authorized account in the tracker.

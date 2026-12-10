@@ -1,18 +1,26 @@
 #!/usr/bin/env node
+import { randomUUID } from 'node:crypto';
+import { createWriteStream } from 'node:fs';
+import { link, unlink } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { parseArgs } from 'node:util';
 import {
-  forIssue, getIssue, getPatch, issuesUrl, parseIssueId, searchChanges, searchHistory, searchIssues,
+  forIssue, getIssue, getPatch, issuesUrl, listAttachments, openAttachment, parseIssueId,
+  searchChanges, searchHistory, searchIssues,
 } from './client.js';
 
 const commands = {
   get: { argument: '<issue>', flags: ['json'] },
+  attachments: { argument: '<issue>', flags: ['json'] },
+  'download-attachment': { argument: '<issue> <attachment-id>', flags: ['output'], positionals: 2 },
   search: { argument: '<query>', flags: ['limit', 'all'], limit: 10 },
   patches: { argument: '<query>', flags: ['limit', 'open'], limit: 10 },
   patch: { argument: '<change>', flags: ['file'] },
   'for-issue': { argument: '<issue>', flags: ['limit'], limit: 5 },
   history: { argument: '<query>', flags: ['limit', 'repo', 'since', 'scan', 'code', 'web'], limit: 5 },
 };
-const flagValues = { limit: 'N', file: 'PATH', repo: 'REPO', since: 'YYYY-MM-DD', scan: 'N' };
+const flagValues = { limit: 'N', file: 'PATH', output: 'PATH', repo: 'REPO', since: 'YYYY-MM-DD', scan: 'N' };
 
 function usage(command) {
   const { argument, flags } = commands[command];
@@ -36,8 +44,7 @@ function showIssueSearch(results, query, allSites = false) {
     console.log(`No search results (try the \`websearch\` tool with: ${webQuery})`);
   }
   for (const { url, title } of results) {
-    const id = parseIssueId(url);
-    console.log([id ? `#${id}` : '', title, url].join('\t'));
+    console.log([parseIssueId(url) ?? '', title, url].join('\t'));
   }
 }
 
@@ -62,6 +69,23 @@ function showPatchMatches(changes, query) {
 function showError(error, source, show) {
   if (error) console.log(`(${source} failed: ${error})`);
   else show();
+}
+
+async function downloadAttachment(issue, id, output) {
+  const response = await openAttachment(issue, id);
+  if (!output) {
+    await pipeline(response.body, process.stdout);
+    return;
+  }
+
+  const temporary = join(dirname(output), `.crbug-${randomUUID()}.tmp`);
+  try {
+    await pipeline(response.body, createWriteStream(temporary, { flags: 'wx', mode: 0o600 }));
+    // Publish the completed file without replacing an existing destination.
+    await link(temporary, output);
+  } finally {
+    await unlink(temporary).catch(() => {});
+  }
 }
 
 function parseCount(value, name) {
@@ -101,7 +125,7 @@ async function main([command, ...args]) {
   }
   const { values, positionals } = parseArgs({ args: signedCounts(args), options, allowPositionals: true });
   if (values.help) return console.log(`Usage: ${usage(command)}`);
-  if (positionals.length !== 1) throw new Error(`Usage: ${usage(command)}`);
+  if (positionals.length !== (commands[command].positionals ?? 1)) throw new Error(`Usage: ${usage(command)}`);
   const [query] = positionals;
   const limit = values.limit === undefined ? commands[command].limit : parseCount(values.limit, 'limit');
 
@@ -112,6 +136,22 @@ async function main([command, ...args]) {
       else showIssue(issue);
       break;
     }
+    case 'attachments': {
+      const result = await listAttachments(query);
+      if (values.json) {
+        console.log(JSON.stringify(result, null, 2));
+      } else if (!result.attachments.length) {
+        console.log(`No public attachments for #${result.issue_id}.`);
+      } else {
+        for (const { id, filename, size_bytes: size, url } of result.attachments) {
+          console.log([id, filename, `${size} B`, url].join('\t'));
+        }
+      }
+      break;
+    }
+    case 'download-attachment':
+      await downloadAttachment(query, positionals[1], values.output);
+      break;
     case 'search':
       showIssueSearch(await searchIssues(query, limit, values.all), query, values.all);
       break;

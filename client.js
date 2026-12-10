@@ -11,6 +11,7 @@ export const issuesUrl = 'https://issues.chromium.org';
 const gerritUrl = 'https://chromium-review.googlesource.com';
 const gitilesUrl = 'https://chromium.googlesource.com';
 const ddgUrl = 'https://lite.duckduckgo.com/lite/';
+const attachmentHost = 'https://usercontent.issues.chromium.org';
 const execFileAsync = promisify(execFile);
 const cacheDir = process.env.CRBUG_CACHE || join(tmpdir(), 'chrome-hunt-cache');
 const gerritOptions = ['CURRENT_REVISION', 'CURRENT_COMMIT', 'CURRENT_FILES'].map(option => ['o', option]);
@@ -29,7 +30,8 @@ const repoAliases = new Map([
   ['devtools-frontend', 'devtools/devtools-frontend'],
 ]);
 
-async function request(url, { body, headers, timeout = 30_000, retries = 2 } = {}) {
+async function request(url, options = {}) {
+  const { body, headers, timeout = 30_000, retries = 2, redirect, read = response => response.text() } = options;
   for (let attempt = 0; ; attempt++) {
     let response;
     try {
@@ -37,9 +39,10 @@ async function request(url, { body, headers, timeout = 30_000, retries = 2 } = {
         method: body == null ? 'GET' : 'POST',
         body,
         headers: { 'User-Agent': chromeAgent, 'Accept-Language': 'en-US,en;q=0.9', ...headers },
+        redirect,
         signal: AbortSignal.timeout(timeout),
       });
-      if (response.ok) return await response.text();
+      if (response.ok) return await read(response);
     } catch (error) {
       if (attempt === retries) {
         const reason = error.cause?.message ?? error.message;
@@ -173,11 +176,84 @@ function parseIssue(data, id) {
   };
 }
 
-export async function getIssue(reference) {
+function requireIssueId(reference) {
   const id = parseIssueId(reference);
   if (!id) throw new Error('Bad issue ID: expected an issue number or Chromium issue URL');
+  return id;
+}
+
+export async function getIssue(reference) {
+  const id = requireIssueId(reference);
   const data = await cached(cacheKey('issue', id), () => requestJson(`${issuesUrl}/action/issues/${id}`));
   return parseIssue(data, id);
+}
+
+function attachmentUrl(issueId, attachmentId) {
+  return `${attachmentHost}/download/attachment/anonymous/${issueId}/${attachmentId}`;
+}
+
+export async function listAttachments(reference) {
+  const issueId = requireIssueId(reference);
+  const attachments = [];
+  const seen = new Set();
+  const pageTokens = new Set();
+  let pageToken;
+
+  do {
+    const params = [issueId, null, 100];
+    if (pageToken) params.push(pageToken);
+    const data = await requestJson(`${issuesUrl}/action/issues/${issueId}/updates`, {
+      body: JSON.stringify(params),
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: issuesUrl,
+        Referer: `${issuesUrl}/issues/${issueId}`,
+      },
+    });
+    const page = data?.[0]?.[1];
+    if (!Array.isArray(page?.[0])) throw new Error(`Unexpected attachment listing for issue #${issueId}`);
+
+    // Each update carries an attachment list at field 8 (zero-based index 7).
+    for (const update of page[0]) {
+      for (const row of update?.[7] ?? []) {
+        const [attachmentId, mimeType, size, filename] = row;
+        const id = String(attachmentId);
+        if (!/^[1-9]\d*$/.test(id) || seen.has(id)) continue;
+        seen.add(id);
+        // The public updates feed also contains records for deleted attachments.
+        const entityStatus = row[5]?.[0] ?? 0;
+        const visibility = row[9]?.[0]?.[0] ?? 1;
+        if (entityStatus !== 0 || visibility !== 1 || typeof filename !== 'string' || !filename) continue;
+        attachments.push({
+          id,
+          filename,
+          mime_type: mimeType || 'application/octet-stream',
+          size_bytes: size ?? 0,
+          url: `${attachmentUrl(issueId, id)}?download=true`,
+        });
+      }
+    }
+    pageToken = page[1];
+    if (pageToken && (typeof pageToken !== 'string' || pageTokens.has(pageToken))) {
+      throw new Error(`Invalid attachment pagination for issue #${issueId}`);
+    }
+    if (pageToken) pageTokens.add(pageToken);
+  } while (pageToken);
+
+  return { issue_id: issueId, attachments };
+}
+
+export async function openAttachment(reference, attachment, { download = true } = {}) {
+  const issueId = requireIssueId(reference);
+  const attachmentId = String(attachment);
+  if (!/^[1-9]\d*$/.test(attachmentId)) throw new Error('Bad attachment ID: expected a positive integer');
+  const url = attachmentUrl(issueId, attachmentId) + (download ? '?download=true' : '');
+  const response = await request(url, { timeout: 120_000, redirect: 'manual', read: response => response });
+  if (!response.body || !/^attachment\b/i.test(response.headers.get('content-disposition') ?? '')) {
+    await response.body?.cancel();
+    throw new Error(`Unexpected attachment response for issue #${issueId}, attachment ${attachmentId}`);
+  }
+  return response;
 }
 
 function searchResults(links, limit, allSites, base) {
