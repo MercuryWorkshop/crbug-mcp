@@ -89,3 +89,7 @@ Downloads refuse to overwrite existing files. Omit `--output` to write the file 
 | `search_history` | Gerrit changes and recent Gitiles commits, with optional diff and issue searches. |
 
 To read an attachment, use the `resource_uri` from `list_attachments`. For files larger than 4 MiB, use the download URL. Restricted attachments require an authorized account in the tracker.
+
+## License
+
+GPLv3, see LICENSE.

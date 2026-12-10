@@ -2,6 +2,7 @@
   "name": "crbug-mcp",
   "version": "0.1.0",
   "description": "Read-only MCP server and CLI for Chromium issues, Gerrit changes, and Gitiles history",
+  "license": "GPL-3.0-only",
   "type": "module",
   "engines": {
     "node": ">=22"
