@@ -1,6 +1,6 @@
 # crbug-mcp
 
-Look up public Chromium bugs, search Gerrit changes, and read Gitiles history. Use the stdio MCP server or the `crbug` command. Both require Node.js 20.19 or later.
+Look up public Chromium and Firefox bugs, search Gerrit changes, and read Gitiles history. Use the stdio MCP server or the `crbug` command. Both require Node.js 20.19 or later.
 
 ## Run from Git
 
@@ -69,6 +69,11 @@ node cli.js for-issue 41486524
 
 # Search Gerrit and recent Gitiles commits.
 node cli.js history 'Roll Chrome' --scan 100 --limit 5
+
+# Search public Firefox bugs, read one, and read its conversation.
+node cli.js firefox-search 'sandbox escape' --limit 5
+node cli.js firefox-get 1468903
+node cli.js firefox-comments 1468903
 ```
 
 Keyword search uses OpenCode's selected provider first, then tries Keenable, Tavily, and DuckDuckGo Lite. Issue lookups go straight to Buganizer.
@@ -86,6 +91,11 @@ Downloads refuse to overwrite existing files. Omit `--output` to write the file 
 | `search_changes` | Matching Chromium Gerrit changes. |
 | `get_patch` | Commit message and current diff for a Gerrit change, with an optional file filter. |
 | `for_issue` | Issue details, related issues, and candidate merged changes. |
+| `search_firefox_issues` | Find public Firefox bugs by keyword, via Bugzilla. |
+| `get_firefox_issue` | Public Firefox bug details, including the description and links. |
+| `list_firefox_comments` | Full conversation on a public Firefox bug, oldest first. |
+| `list_firefox_attachments` | Names, sizes, download URLs, and MCP resource URIs for public Firefox attachments. |
+| `search_firefox_history` | Mercurial commits for Firefox, with optional diff and bug searches. |
 | `search_history` | Gerrit changes and recent Gitiles commits, with optional diff and issue searches. |
 
 To read an attachment, use the `resource_uri` from `list_attachments`. For files larger than 4 MiB, use the download URL. Restricted attachments require an authorized account in the tracker.

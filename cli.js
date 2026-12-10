@@ -9,13 +9,25 @@ import {
   forIssue, getIssue, getPatch, issuesUrl, listAttachments, listComments, openAttachment, parseIssueId,
   searchChanges, searchHistory, searchIssues,
 } from './client.js';
+import {
+  getFirefoxIssue, listFirefoxAttachments, listFirefoxComments, openFirefoxAttachment,
+  searchFirefoxHistory, searchFirefoxIssues,
+} from './bugzilla.js';
 
 const commands = {
   get: { argument: '<issue>', flags: ['json'] },
+  'firefox-get': { argument: '<bug>', flags: ['json'] },
   comments: { argument: '<issue>', flags: ['json'] },
+  'firefox-comments': { argument: '<bug>', flags: ['json'] },
+  'firefox-attachments': { argument: '<bug>', flags: ['json'] },
+  'firefox-download-attachment': { argument: '<bug> <attachment-id>', flags: ['output'], positionals: 2 },
+  'firefox-history': {
+    argument: '<query>', flags: ['limit', 'repo', 'since', 'scan', 'code', 'web'], limit: 5,
+  },
   attachments: { argument: '<issue>', flags: ['json'] },
   'download-attachment': { argument: '<issue> <attachment-id>', flags: ['output'], positionals: 2 },
   search: { argument: '<query>', flags: ['limit', 'all'], limit: 10 },
+  'firefox-search': { argument: '<query>', flags: ['limit'], limit: 10 },
   patches: { argument: '<query>', flags: ['limit', 'open'], limit: 10 },
   patch: { argument: '<change>', flags: ['file'] },
   'for-issue': { argument: '<issue>', flags: ['limit'], limit: 5 },
@@ -46,6 +58,27 @@ function showIssueSearch(results, query, allSites = false) {
   }
   for (const { url, title } of results) {
     console.log([parseIssueId(url) ?? '', title, url].join('\t'));
+  }
+}
+
+function showFirefoxIssue(issue) {
+  console.log(`${issue.id}  ${issue.title}`);
+  console.log(`Status: ${issue.status}   Priority: ${issue.priority}   Severity: ${issue.severity}`);
+  console.log(`Product: ${issue.product}   Component: ${issue.component}`);
+  if (issue.creator) console.log(`Reporter: ${issue.creator}   Assignee: ${issue.assignee}`);
+  console.log(`URL: ${issue.url}`);
+  if (issue.whiteboard) console.log(`Whiteboard: ${issue.whiteboard}`);
+  if (issue.dupe_of) console.log(`Duplicate of: ${issue.dupe_of}`);
+  if (issue.description) console.log(`\n--- description ---\n${issue.description.trim()}`);
+  if (issue.links.length) console.log(`\n--- links ---\n${issue.links.join('\n')}`);
+}
+
+function showFirefoxSearch(results, query) {
+  if (!results.length) {
+    console.log(`No Firefox bugs found (try a shorter query, or \`search\` for Chromium issues with: ${query})`);
+  }
+  for (const { id, title, url } of results) {
+    console.log([id, title, url].join('\t'));
   }
 }
 
@@ -88,8 +121,7 @@ function showComments(result) {
   console.log(blocks.join('\n\n'));
 }
 
-async function downloadAttachment(issue, id, output) {
-  const response = await openAttachment(issue, id);
+async function saveDownload(response, output) {
   if (!output) {
     await pipeline(response.body, process.stdout);
     return;
@@ -105,11 +137,37 @@ async function downloadAttachment(issue, id, output) {
   }
 }
 
+async function downloadAttachment(issue, id, output) {
+  await saveDownload(await openAttachment(issue, id), output);
+}
+
+async function downloadFirefoxAttachment(issue, id, output) {
+  await saveDownload(await openFirefoxAttachment(issue, id), output);
+}
+
+function showAttachments(result) {
+  if (!result.attachments.length) {
+    console.log(`No public attachments for #${result.issue_id}.`);
+    return;
+  }
+  for (const { id, filename, size_bytes: size, url } of result.attachments) {
+    console.log([id, filename, `${size} B`, url].join('\t'));
+  }
+}
+
 function parseCount(value, name) {
   if (!/^[+-]?\d+$/.test(value) || !Number.isSafeInteger(Number(value))) {
     throw new Error(`--${name} expects an integer`);
   }
   return Number(value);
+}
+
+function parseSince(since) {
+  if (since === undefined) return;
+  const date = new Date(`${since}T00:00:00Z`);
+  const valid = /^\d{4}-\d{2}-\d{2}$/.test(since) && Number.isFinite(+date)
+    && date.toISOString().slice(0, 10) === since;
+  if (!valid) throw new Error('--since expects a date in YYYY-MM-DD format');
 }
 
 function signedCounts(args) {
@@ -161,23 +219,40 @@ async function main([command, ...args]) {
     }
     case 'attachments': {
       const result = await listAttachments(query);
-      if (values.json) {
-        console.log(JSON.stringify(result, null, 2));
-      } else if (!result.attachments.length) {
-        console.log(`No public attachments for #${result.issue_id}.`);
-      } else {
-        for (const { id, filename, size_bytes: size, url } of result.attachments) {
-          console.log([id, filename, `${size} B`, url].join('\t'));
-        }
-      }
+      if (values.json) console.log(JSON.stringify(result, null, 2));
+      else showAttachments(result);
       break;
     }
+    case 'firefox-attachments': {
+      const result = await listFirefoxAttachments(query);
+      if (values.json) console.log(JSON.stringify(result, null, 2));
+      else showAttachments(result);
+      break;
+    }
+    case 'firefox-download-attachment':
+      await downloadFirefoxAttachment(query, positionals[1], values.output);
+      break;
     case 'download-attachment':
       await downloadAttachment(query, positionals[1], values.output);
       break;
     case 'search':
       showIssueSearch(await searchIssues(query, limit, values.all), query, values.all);
       break;
+    case 'firefox-search':
+      showFirefoxSearch(await searchFirefoxIssues(query, limit), query);
+      break;
+    case 'firefox-get': {
+      const issue = await getFirefoxIssue(query);
+      if (values.json) console.log(JSON.stringify(issue, null, 2));
+      else showFirefoxIssue(issue);
+      break;
+    }
+    case 'firefox-comments': {
+      const result = await listFirefoxComments(query);
+      if (values.json) console.log(JSON.stringify(result, null, 2));
+      else showComments(result);
+      break;
+    }
     case 'patches':
       showPatchMatches(await searchChanges(query, limit, values.open), query);
       break;
@@ -209,17 +284,29 @@ async function main([command, ...args]) {
       }
       break;
     }
+    case 'firefox-history': {
+      const { repo = 'mozilla-central', since, code, web } = values;
+      const scan = values.scan === undefined ? 100 : parseCount(values.scan, 'scan');
+      parseSince(since);
+      const result = await searchFirefoxHistory(query, { limit, repo, since, scan, code, web });
+      console.log(`# history: ${query}\n\n--- Mercurial: ${repo} (up to ${scan} tip commits) ---`);
+      showError(result.errors.mercurial, 'mercurial', () => {
+        if (result.hg_commits.length) {
+          for (const { commit, date, subject } of result.hg_commits) {
+            console.log([commit.slice(0, 12), date, subject].join('\t'));
+          }
+        } else console.log('(no matching commits in the scanned history)');
+      });
+      if (web) {
+        console.log('\n--- Firefox bug search (best effort) ---');
+        showError(result.errors.issue_search, 'bug search', () => showFirefoxSearch(result.issues, query));
+      }
+      break;
+    }
     case 'history': {
       const { repo = 'chromium/src', since, code, web } = values;
       const scan = values.scan === undefined ? 100 : parseCount(values.scan, 'scan');
-      if (since !== undefined) {
-        const date = new Date(`${since}T00:00:00Z`);
-        const validDate = /^\d{4}-\d{2}-\d{2}$/.test(since) && Number.isFinite(+date)
-          && date.toISOString().slice(0, 10) === since;
-        if (!validDate) {
-          throw new Error('--since expects a date in YYYY-MM-DD format');
-        }
-      }
+      parseSince(since);
       const result = await searchHistory(query, { limit, repo, since, scan, code, web });
       console.log(`# history: ${query}\n\n--- Gerrit (merged + open) ---`);
       showError(result.errors.gerrit, 'gerrit', () => {

@@ -7,6 +7,32 @@ import {
   forIssue, getIssue, getPatch, listAttachments, listComments, openAttachment, searchChanges, searchHistory,
   searchIssues,
 } from './client.js';
+import {
+  getFirefoxIssue, listFirefoxAttachments, listFirefoxComments, openFirefoxAttachment,
+  searchFirefoxHistory, searchFirefoxIssues,
+} from './bugzilla.js';
+
+async function readAttachmentResource(uri, response, tool) {
+  const tooBig = `Attachment exceeds the 4 MiB MCP limit. Use the download URL from ${tool}.`;
+  if (Number(response.headers.get('content-length')) > maxAttachmentBytes) {
+    await response.body.cancel();
+    throw new Error(tooBig);
+  }
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of response.body) {
+    size += chunk.length;
+    if (size > maxAttachmentBytes) throw new Error(tooBig);
+    chunks.push(chunk);
+  }
+  return {
+    contents: [{
+      uri: uri.href,
+      mimeType: response.headers.get('content-type') || 'application/octet-stream',
+      blob: Buffer.concat(chunks, size).toString('base64'),
+    }],
+  };
+}
 
 const { name, version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 const reference = z.union([z.string(), z.number().int().positive()]);
@@ -106,33 +132,68 @@ serveStdio(() => {
     },
     args => searchHistory(args.query, args),
   );
+  tool(
+    'get_firefox_issue',
+    'Read a public Firefox bug by number or Bugzilla URL.',
+    { reference },
+    args => getFirefoxIssue(args.reference),
+  );
+  tool(
+    'list_firefox_comments',
+    'Read the full conversation on a public Firefox bug, oldest first.',
+    { reference },
+    args => listFirefoxComments(args.reference),
+  );
+  tool(
+    'list_firefox_attachments',
+    'List public attachments for a Firefox bug. Use resource_uri to read a file or url to download it.',
+    { reference },
+    async ({ reference }) => {
+      const { issue_id, attachments } = await listFirefoxAttachments(reference);
+      return {
+        issue_id,
+        attachments: attachments.map(file => ({
+          ...file,
+          resource_uri: `crbug://firefox/${issue_id}/attachments/${file.id}`,
+        })),
+      };
+    },
+  );
+  tool(
+    'search_firefox_issues',
+    'Find public Firefox bugs by keyword.',
+    { query, limit: count.default(10) },
+    async args => ({ results: await searchFirefoxIssues(args.query, args.limit) }),
+  );
+  tool(
+    'search_firefox_history',
+    'Search recent Mercurial commits. Use since to filter by date, scan to bound the scan, ' +
+    'code to check diffs, and web to search bugs too.',
+    {
+      query,
+      limit: count.default(5),
+      repo: z.string().default('mozilla-central'),
+      since: z.iso.date().nullish(),
+      scan: count.default(100),
+      code: z.boolean().default(false),
+      web: z.boolean().default(false),
+    },
+    args => searchFirefoxHistory(args.query, args),
+  );
 
   server.registerResource(
     'issue_attachment',
     new ResourceTemplate('crbug://issues/{issue}/attachments/{attachment}', { list: undefined }),
     { description: 'Read a public Chromium issue attachment. Files larger than 4 MiB need a direct download.' },
-    async (uri, { issue, attachment }) => {
-      const response = await openAttachment(issue, attachment, { download: false });
-      const errorMessage = 'Attachment exceeds the 4 MiB MCP limit. Use the download URL from list_attachments.';
-      if (Number(response.headers.get('content-length')) > maxAttachmentBytes) {
-        await response.body.cancel();
-        throw new Error(errorMessage);
-      }
-      const chunks = [];
-      let size = 0;
-      for await (const chunk of response.body) {
-        size += chunk.length;
-        if (size > maxAttachmentBytes) throw new Error(errorMessage);
-        chunks.push(chunk);
-      }
-      return {
-        contents: [{
-          uri: uri.href,
-          mimeType: response.headers.get('content-type') || 'application/octet-stream',
-          blob: Buffer.concat(chunks, size).toString('base64'),
-        }],
-      };
-    },
+    async (uri, { issue, attachment }) => readAttachmentResource(uri,
+      await openAttachment(issue, attachment, { download: false }), 'list_attachments'),
+  );
+  server.registerResource(
+    'firefox_attachment',
+    new ResourceTemplate('crbug://firefox/{issue}/attachments/{attachment}', { list: undefined }),
+    { description: 'Read a public Firefox bug attachment. Files larger than 4 MiB need a direct download.' },
+    async (uri, { issue, attachment }) => readAttachmentResource(uri,
+      await openFirefoxAttachment(issue, attachment), 'list_firefox_attachments'),
   );
   return server;
 });

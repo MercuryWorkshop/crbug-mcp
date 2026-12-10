@@ -30,7 +30,7 @@ const repoAliases = new Map([
   ['devtools-frontend', 'devtools/devtools-frontend'],
 ]);
 
-async function request(url, options = {}) {
+export async function request(url, options = {}) {
   const { body, headers, timeout = 30_000, retries = 2, redirect, read = response => response.text() } = options;
   for (let attempt = 0; ; attempt++) {
     let response;
@@ -59,18 +59,18 @@ async function request(url, options = {}) {
   }
 }
 
-async function requestJson(url, options) {
+export async function requestJson(url, options) {
   const text = await request(url, options);
   // Buganizer, Gerrit, and Gitiles prefix JSON with an XSSI guard line.
   const guard = text.match(/^\)\]\}'[^\n]*(?:\n|$)/);
   return JSON.parse(guard ? text.slice(guard[0].length) : text);
 }
 
-function cacheKey(prefix, text) {
+export function cacheKey(prefix, text) {
   return `${prefix}-${createHash('sha1').update(text).digest('hex')}.json`;
 }
 
-async function cached(key, fetchValue, { text = false, skipEmpty = false } = {}) {
+export async function cached(key, fetchValue, { text = false, skipEmpty = false } = {}) {
   const path = join(cacheDir, key);
   try {
     const raw = await readFile(path, 'utf8');
@@ -93,7 +93,7 @@ async function cached(key, fetchValue, { text = false, skipEmpty = false } = {})
   return value;
 }
 
-function parseUrl(input, base) {
+export function parseUrl(input, base) {
   try {
     return new URL(input, base);
   } catch {
@@ -504,7 +504,7 @@ async function findIssueChanges({ id, title }, limit) {
   return { change_query: subjectQuery, changes: [] };
 }
 
-async function section(result, source, run) {
+export async function section(result, source, run) {
   try {
     await run();
   } catch (error) {
@@ -524,7 +524,7 @@ export async function forIssue(reference, limit = 5, relatedLimit = limit) {
   return result;
 }
 
-function changesOccurrences(patch, query) {
+export function changesOccurrences(patch, query) {
   return diffFiles(patch).some(diff => {
     const hunk = diff.indexOf('\n@@ ');
     if (hunk < 0) return false;
