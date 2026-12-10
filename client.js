@@ -93,14 +93,22 @@ async function cached(key, fetchValue, { text = false, skipEmpty = false } = {})
   return value;
 }
 
+function parseUrl(input, base) {
+  try {
+    return new URL(input, base);
+  } catch {
+    return null;
+  }
+}
+
 function linkTarget(url) {
   if (!url) return null;
   const { hostname, pathname, searchParams } = url;
   if (['www.google.com', 'google.com'].includes(hostname) && pathname === '/url') {
-    return URL.parse(searchParams.get('q') || '');
+    return parseUrl(searchParams.get('q') || '');
   }
   if (['duckduckgo.com', 'lite.duckduckgo.com'].includes(hostname) && pathname === '/l/') {
-    return URL.parse(searchParams.get('uddg') || '');
+    return parseUrl(searchParams.get('uddg') || '');
   }
   return url;
 }
@@ -124,7 +132,7 @@ function issueIdFromUrl(url) {
 export function parseIssueId(reference) {
   const input = String(reference).trim();
   const url = input.includes('://') ? input : `https://${input.replace(/^\/\//, '')}`;
-  return input.match(/^#?([0-9]+)$/)?.[1] ?? issueIdFromUrl(linkTarget(URL.parse(url)));
+  return input.match(/^#?([0-9]+)$/)?.[1] ?? issueIdFromUrl(linkTarget(parseUrl(url)));
 }
 
 function* walk(value) {
@@ -149,7 +157,7 @@ function parseIssue(data, id) {
     for (const match of value.matchAll(/https?:\/\/[^\s<>"'`]+/g)) {
       const link = match[0].replace(/[.,);\]]+$/, '');
       const unescaped = link.includes('&') ? DomUtils.textContent(parseDocument(link)) : link;
-      const host = linkTarget(URL.parse(unescaped))?.hostname;
+      const host = linkTarget(parseUrl(unescaped))?.hostname;
       if (host && linkHosts.some(domain => host === domain || host.endsWith(`.${domain}`))) links.add(link);
     }
   }
@@ -297,7 +305,7 @@ function searchResults(links, limit, allSites, base) {
   for (const link of links) {
     if (typeof link?.url !== 'string' || !link.url) continue;
     const { url, title } = link;
-    const target = linkTarget(URL.parse(url, base));
+    const target = linkTarget(parseUrl(url, base));
     if (!target?.hostname || !['http:', 'https:'].includes(target.protocol)) continue;
     const id = issueIdFromUrl(target);
     if ((!id && !allSites) || results.has(id ?? target.href)) continue;

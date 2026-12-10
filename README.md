@@ -1,6 +1,6 @@
 # crbug-mcp
 
-Look up public Chromium bugs, search Gerrit changes, and read Gitiles history. Use the stdio MCP server or the `crbug` command. Both require Node.js 22 or later.
+Look up public Chromium bugs, search Gerrit changes, and read Gitiles history. Use the stdio MCP server or the `crbug` command. Both require Node.js 20.19 or later.
 
 ## Run from Git
 
